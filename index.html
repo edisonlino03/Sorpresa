@@ -1820,26 +1820,17 @@ function explosionAmor() {
     }, 3000);
 }
 
-// ==========================================
-// FECHA DE INICIO
-// ==========================================
 
-const CLAVE_FECHA_AMOR = "fechaInicioNuestraHistoria";
-
-function guardarInicioAmor() {
-    const fecha = new Date();
-
-    localStorage.setItem(
-        CLAVE_FECHA_AMOR,
-        fecha.getTime()
-    );
-
-    actualizarContadorAmor();
-}
 
 // ==========================================
-// CONTADOR EN TIEMPO REAL
+// FECHA DE INICIO - SUPABASE
 // ==========================================
+
+const SUPABASE_URL = "https://igxdtjztknsxbejgejup.supabase.co";
+
+const SUPABASE_ANON_KEY = "sb_publishable_C0PXInih5BB1jTC9SsJA_kqT6VrzB";
+
+let fechaInicioAmor = null;
 
 const elementoFecha = document.getElementById("fechaInicio");
 const elementoDias = document.getElementById("dias");
@@ -1847,22 +1838,60 @@ const elementoHoras = document.getElementById("horas");
 const elementoMinutos = document.getElementById("minutos");
 const elementoSegundos = document.getElementById("segundos");
 
+// Consulta la fecha guardada o la registra si es la primera vez.
+async function obtenerFechaInicioSupabase() {
+
+    const respuesta = await fetch(
+        `${SUPABASE_URL}/rest/v1/rpc/obtener_fecha_inicio`,
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "apikey": SUPABASE_ANON_KEY,
+                "Authorization": `Bearer ${SUPABASE_ANON_KEY}`
+            },
+            body: "{}"
+        }
+    );
+
+    if (!respuesta.ok) {
+        const detalle = await respuesta.text();
+        throw new Error(detalle || "No se pudo consultar la fecha.");
+    }
+
+    const resultado = await respuesta.json();
+
+    const fecha = typeof resultado === "string"
+        ? resultado
+        : resultado?.obtener_fecha_inicio;
+
+    if (!fecha || isNaN(new Date(fecha).getTime())) {
+        throw new Error("Supabase no devolvió una fecha válida.");
+    }
+
+    return fecha;
+}
+
+// ==========================================
+// CONTADOR EN TIEMPO REAL
+// ==========================================
+
 let ultimaFechaMostrada = null;
 
 function actualizarContadorAmor() {
-    const fechaGuardada = localStorage.getItem(CLAVE_FECHA_AMOR);
 
-    if (!fechaGuardada) {
-        elementoFecha.textContent = "Aún no se ha registrado el comienzo";
+    if (!fechaInicioAmor) {
+        elementoFecha.textContent = "Esperando nuestro comienzo...";
         return;
     }
 
-    const inicio = new Date(Number(fechaGuardada));
+    const inicio = new Date(fechaInicioAmor);
     const ahora = new Date();
 
     if (isNaN(inicio.getTime())) return;
 
-    if (ultimaFechaMostrada !== fechaGuardada) {
+    if (ultimaFechaMostrada !== fechaInicioAmor) {
+
         const opcionesFecha = {
             weekday: "long",
             year: "numeric",
@@ -1870,28 +1899,33 @@ function actualizarContadorAmor() {
             day: "numeric"
         };
 
-        const fechaTexto = inicio.toLocaleDateString("es-EC", opcionesFecha);
+        const fechaTexto = inicio.toLocaleDateString(
+            "es-EC",
+            opcionesFecha
+        );
 
-        const horaTexto = inicio.toLocaleTimeString("es-EC", {
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit",
-            hour12: true
-        });
+        const horaTexto = inicio.toLocaleTimeString(
+            "es-EC",
+            {
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+                hour12: true
+            }
+        );
 
         elementoFecha.textContent = fechaTexto;
 
         const hora = document.createElement("span");
-
         hora.className = "hora-inicio";
         hora.textContent = horaTexto;
 
         elementoFecha.appendChild(hora);
 
-        ultimaFechaMostrada = fechaGuardada;
+        ultimaFechaMostrada = fechaInicioAmor;
     }
 
-    let diferencia = Math.max(
+    const diferencia = Math.max(
         0,
         ahora.getTime() - inicio.getTime()
     );
@@ -1911,38 +1945,76 @@ function actualizarContadorAmor() {
 
 // Solo actualiza el contador cuando la pantalla 6 está activa.
 setInterval(() => {
+
     if (
         esVisible() &&
         document.getElementById("parte6").classList.contains("activa")
     ) {
         actualizarContadorAmor();
     }
+
 }, 1000);
 
+
 // ==========================================
-// BOTÓN SÍ
+// BOTÓN SÍ - REGISTRO PERMANENTE
 // ==========================================
 
 let aceptado = false;
+let procesandoAceptacion = false;
 
-function aceptar() {
-    if (aceptado) return;
+async function aceptar() {
 
-    aceptado = true;
+    if (aceptado || procesandoAceptacion) return;
 
-    guardarInicioAmor();
+    procesandoAceptacion = true;
 
-    cambiarParte(4);
+    const botonSi = document.getElementById("si");
 
-    iniciarFuegos();
+    botonSi.disabled = true;
+    botonSi.textContent = "Un momento...";
 
-    explosionAmor();
+    try {
 
-    // Aparición progresiva de los 45 corazones.
-    for (let i = 0; i < 45; i++) {
-        setTimeout(() => {
-            crearCorazon();
-        }, i * 100);
+        // Supabase devuelve la fecha original si ya existe.
+        // Si es la primera vez, registra la fecha actual.
+        fechaInicioAmor = await obtenerFechaInicioSupabase();
+
+        aceptado = true;
+
+        actualizarContadorAmor();
+
+        cambiarParte(4);
+
+        iniciarFuegos();
+
+        explosionAmor();
+
+        // Aparición progresiva de los 45 corazones.
+        for (let i = 0; i < 45; i++) {
+
+            setTimeout(() => {
+                crearCorazon();
+            }, i * 100);
+
+        }
+
+    } catch (error) {
+
+        console.error("Error al guardar la fecha:", error);
+
+        alert(
+            "No se pudo conectar con nuestra base de datos. " +
+            "Revisa tu conexión a internet e inténtalo nuevamente."
+        );
+
+        botonSi.disabled = false;
+        botonSi.textContent = "¡Sí, acepto!";
+
+    } finally {
+
+        procesandoAceptacion = false;
+
     }
 }
 
